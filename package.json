@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "gen": "python scripts/gen_code.py",
+    "validate": "python scripts/validate_schemas.py",
     "test": "pytest"
   }
 }

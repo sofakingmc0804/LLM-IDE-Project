@@ -1,7 +1,37 @@
-from fastapi import FastAPI
-app = FastAPI()
+"""Audit logging FastAPI service matching schemas/audit_openapi.yaml."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field, ValidationError
+
+from src.referee.utils.audit_logger import log_event, read_events
+
+app = FastAPI(title="Audit Logging API", version="1.0.0")
+
+
+class AuditLogRequest(BaseModel):
+    eventType: str = Field(min_length=1)
+    actorId: str = Field(min_length=1)
+    payload: dict[str, Any]
+
 
 @app.post("/audit/log")
-def log_audit(entry: dict):
-    # TODO: validate against schema, append to log
-    return {"status":"ok"}
+def log_audit(entry: dict[str, Any]):
+    """Validate and append a signed audit entry."""
+    try:
+        parsed = AuditLogRequest.model_validate(entry)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+
+    written = log_event(parsed.eventType, parsed.payload, actor_id=parsed.actorId)
+    return {"status": "ok", "entry": written}
+
+
+@app.get("/audit/search")
+def search_audit(event_type: str | None = Query(default=None)):
+    """Return logged audit entries, optionally filtered by event_type."""
+    events = read_events(event_type=event_type)
+    return {"count": len(events), "events": events}

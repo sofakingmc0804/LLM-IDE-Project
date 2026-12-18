@@ -1,6 +1,7 @@
 # Python
 __pycache__/
 *.py[cod]
+.pytest_cache/
 venv/
 .env
 
@@ -14,8 +15,9 @@ npm-debug.log*
 # Dev Container
 .devcontainer/
 
-# Logs
+# Logs and runtime storage
 logs/
+storage/
 
 # OS Files
 .DS_Store

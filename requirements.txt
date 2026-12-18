@@ -1,7 +1,7 @@
 fastapi
 uvicorn
 pydantic
-openai
+pyyaml
+httpx
 pytest
-black
-pylint
+ruff
