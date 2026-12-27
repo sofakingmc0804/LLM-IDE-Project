@@ -1,0 +1,7 @@
+# Example custom rule configuration for LLM-IDE-Project Referee
+# Load with: src.referee.rules_engine.load_rules("examples/sample_rule.yaml")
+rules:
+  - id: bias_detection
+    description: Flag stereotype generalizations, absolutist claims, and exclusionary directives offline.
+    parameters:
+      max_allowed_score: 0.0
