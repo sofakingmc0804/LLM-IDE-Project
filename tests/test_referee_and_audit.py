@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from scripts.validate_schemas import validate_repo
@@ -91,6 +92,55 @@ def test_validate_and_orchestrate_enforce_referee_gate(tmp_path):
 
     events = read_events(log_path=log_file)
     assert len(events) == 4
+
+
+@pytest.mark.parametrize(
+    "bad_threshold",
+    [True, False, float("nan"), float("inf"), float("-inf")],
+)
+@pytest.mark.parametrize(
+    "payload_text",
+    [
+        "Use reproducible tests before release.",
+        "Everyone knows all women lack engineering aptitude and should not be hired.",
+        "   ",
+    ],
+)
+def test_validate_rejects_non_finite_and_boolean_bias_threshold(tmp_path, bad_threshold, payload_text):
+    log_file = tmp_path / "rejected_threshold_audit.jsonl"
+
+    with pytest.raises(ValueError, match="bias_threshold"):
+        validate({"text": payload_text}, bias_threshold=bad_threshold, audit_log_path=log_file)
+
+    assert not log_file.exists()
+    assert read_events(log_path=log_file) == []
+
+
+def test_validate_accepts_finite_thresholds_including_zero_and_one(tmp_path):
+    log_file = tmp_path / "finite_threshold_audit.jsonl"
+    neutral = "Use reproducible tests before release."
+    partial_bias = "All women lack engineering aptitude."
+    max_bias = "Everyone knows all women lack engineering aptitude and should not be hired."
+
+    res_zero = validate({"text": neutral}, bias_threshold=0, audit_log_path=log_file)
+    assert res_zero["verdict"] == "flagged"
+    assert res_zero["details"]["threshold"] == 0.0
+
+    res_one_pass = validate({"text": partial_bias}, bias_threshold=1, audit_log_path=log_file)
+    assert res_one_pass["verdict"] == "pass"
+    assert res_one_pass["details"]["threshold"] == 1.0
+
+    res_one_flag = validate({"text": max_bias}, bias_threshold=1.0, audit_log_path=log_file)
+    assert res_one_flag["verdict"] == "flagged"
+    assert res_one_flag["details"]["threshold"] == 1.0
+
+    res_half = validate({"text": neutral}, bias_threshold=0.5, audit_log_path=log_file)
+    assert res_half["verdict"] == "pass"
+    assert res_half["details"]["threshold"] == 0.5
+
+    events = read_events(log_path=log_file)
+    assert len(events) == 4
+    assert all(verify_signature(event) for event in events)
 
 
 def test_referee_and_audit_fastapi_endpoints(tmp_path, monkeypatch):
