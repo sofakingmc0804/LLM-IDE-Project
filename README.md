@@ -32,9 +32,9 @@ The first candidate is rejected by `src/referee/rules_engine.py`, the second pas
 |---|---|---|
 | Referee rules engine | `src/referee/rules_engine.py` | Local regex/YAML bias rule loader and scorer (`detect_bias`, `load_rules`) |
 | Validation gate | `src/referee/validation.py` | Scores text, emits `pass` / `flag` / `reject`, logs signed audit event |
-| Orchestrator | `src/orchestrator/orchestrator.py` | Loops candidate responses through the Referee until one passes |
+| Orchestrator | `src/orchestrator/orchestrator.py`, `api.py` | Loops candidate responses through the Referee (`POST /orchestrate`) |
 | HMAC signer & logger | `src/referee/utils/signer.py`, `audit_logger.py` | Canonical JSON HMAC-SHA256 signing and append-only JSONL log |
-| HTTP APIs | `src/referee/api.py`, `src/audit/api.py` | FastAPI endpoints (`/referee/validate`, `/audit/log`, `/audit/search`) |
+| HTTP APIs | `src/referee/api.py`, `src/audit/api.py`, `src/orchestrator/api.py` | FastAPI endpoints (`/referee/validate`, `/orchestrate`, `/audit/log`, `/audit/search`) |
 | Contracts | `schemas/*.json`, `schemas/*.yaml` | OpenAPI specs and JSON/YAML rule & audit log schemas |
 | Worked examples | `examples/` | Custom rule YAML, sample request JSON, runnable offline demo |
 
@@ -52,4 +52,4 @@ python scripts/validate_schemas.py
 python -m pytest -v
 ```
 
-Current baseline: `6/6` tests passing, `9/9` schema and manifest files validated.
+Verify locally with the commands above; CI runs `ruff`, schema/manifest validation, and `pytest` on every push.

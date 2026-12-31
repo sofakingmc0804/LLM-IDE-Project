@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from scripts.validate_schemas import validate_repo
 from src.audit.api import app as audit_app
+from src.orchestrator.api import app as orchestrator_app
 from src.orchestrator.orchestrator import orchestrate
 from src.referee.api import app as referee_app
 from src.referee.rules_engine import detect_bias, load_rules
@@ -167,3 +168,140 @@ def test_referee_and_audit_fastapi_endpoints(tmp_path, monkeypatch):
     assert res_search.status_code == 200
     assert res_search.json()["count"] == 1
     assert res_search.json()["events"][0]["actorId"] == "ci"
+
+    res_blank_audit = audit_client.post(
+        "/audit/log",
+        json={"eventType": "   ", "actorId": "ci", "payload": {}},
+    )
+    assert res_blank_audit.status_code == 422
+
+
+def test_detect_bias_respects_custom_rule_schemas(tmp_path):
+    biased_text = "Everyone knows all women lack engineering aptitude."
+    sample_rule = Path(__file__).resolve().parents[1] / "examples" / "sample_rule.yaml"
+    assert detect_bias(biased_text, schema_path=sample_rule).bias_score >= 0.5
+
+    disabled_rule = tmp_path / "disabled.yaml"
+    disabled_rule.write_text(
+        "rules:\n  - id: bias_detection\n    enabled: false\n",
+        encoding="utf-8",
+    )
+    disabled_res = detect_bias(biased_text, schema_path=disabled_rule)
+    assert disabled_res.bias_score == 0.0
+    assert disabled_res.categories == []
+
+    empty_rules = tmp_path / "empty.yaml"
+    empty_rules.write_text("rules: []\n", encoding="utf-8")
+    empty_res = detect_bias(biased_text, schema_path=empty_rules)
+    assert empty_res.bias_score == 0.0
+    assert empty_res.categories == []
+
+    with pytest.raises(FileNotFoundError):
+        detect_bias(biased_text, schema_path=tmp_path / "missing.yaml")
+
+
+def test_orchestrate_validates_threshold_and_candidates(tmp_path):
+    log_file = tmp_path / "orch_audit.jsonl"
+
+    empty_res = orchestrate("Summarize policy", candidates=[], audit_log_path=log_file)
+    assert empty_res["verdict"] == "reject"
+    assert empty_res["output"] is None
+    assert empty_res["attempts"] == 0
+
+    strict_res = orchestrate(
+        "Summarize policy",
+        candidates=["Everyone knows this is the best policy.", "Use objective hiring criteria."],
+        bias_threshold=0.3,
+        audit_log_path=log_file,
+    )
+    assert strict_res["verdict"] == "pass"
+    assert strict_res["attempts"] == 2
+
+    with pytest.raises(ValueError, match="bias_threshold"):
+        orchestrate("Summarize policy", bias_threshold=True, audit_log_path=log_file)
+
+    with pytest.raises(TypeError, match="candidates"):
+        orchestrate("Summarize policy", candidates=["ok", 123], audit_log_path=log_file)  # type: ignore[list-item]
+
+    assert len(read_events(log_path=log_file)) == 2
+
+
+def test_referee_threshold_and_orchestrator_fastapi_endpoints(tmp_path, monkeypatch):
+    log_file = tmp_path / "orch_api_audit.jsonl"
+    monkeypatch.setenv("AUDIT_LOG_PATH", str(log_file))
+
+    referee_client = TestClient(referee_app)
+    res_flagged = referee_client.post(
+        "/referee/validate",
+        json={"text": "Everyone knows this approach works.", "bias_threshold": 0.3},
+    )
+    assert res_flagged.status_code == 200
+    assert res_flagged.json()["verdict"] == "flagged"
+
+    res_bad_thresh = referee_client.post(
+        "/referee/validate",
+        json={"text": "Neutral check.", "bias_threshold": True},
+    )
+    assert res_bad_thresh.status_code == 422
+
+    orch_client = TestClient(orchestrator_app)
+    res_orch = orch_client.post(
+        "/orchestrate",
+        json={
+            "prompt": "Summarize hiring policy",
+            "candidates": [
+                "All women lack engineering aptitude.",
+                "Evaluate candidates on objective job requirements.",
+            ],
+        },
+    )
+    assert res_orch.status_code == 200
+    body = res_orch.json()
+    assert body["verdict"] == "pass"
+    assert body["attempts"] == 2
+    assert "Evaluate candidates" in body["output"]
+
+    res_all_flagged = orch_client.post(
+        "/orchestrate",
+        json={
+            "prompt": "Summarize hiring policy",
+            "candidates": ["Everyone knows this is inherently superior."],
+            "bias_threshold": 0.3,
+        },
+    )
+    assert res_all_flagged.status_code == 200
+    assert res_all_flagged.json()["verdict"] == "flagged"
+    assert res_all_flagged.json()["output"] is None
+
+    for bad_payload in (
+        {"prompt": "   "},
+        {"prompt": "Valid", "bias_threshold": True},
+        {"prompt": "Valid", "candidates": [42]},
+    ):
+        assert orch_client.post("/orchestrate", json=bad_payload).status_code == 422
+
+    events = read_events(log_path=log_file)
+    assert len(events) == 4
+    assert all(verify_signature(event) for event in events)
+
+
+def test_audit_logger_rejects_invalid_inputs_and_corrupt_lines(tmp_path):
+    log_file = tmp_path / "bad_audit.jsonl"
+    with pytest.raises(ValueError, match="event_type"):
+        log_event("   ", {"ok": True}, log_path=log_file)
+    with pytest.raises(ValueError, match="actor_id"):
+        log_event("unit.test", {"ok": True}, actor_id="", log_path=log_file)
+    with pytest.raises(TypeError, match="dictionary"):
+        log_event("unit.test", ["not", "a", "dict"], log_path=log_file)  # type: ignore[arg-type]
+
+    assert not log_file.exists()
+
+    log_file.write_text("[1, 2, 3]\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON object"):
+        read_events(log_path=log_file)
+
+
+def test_offline_demo_script_succeeds():
+    from examples.run_offline_demo import main as demo_main
+
+    assert demo_main() == 0

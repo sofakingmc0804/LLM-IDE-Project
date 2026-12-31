@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
+from fastapi.encoders import jsonable_encoder
 from pydantic import ValidationError
 
 from .types import ValidateRequest
@@ -17,5 +18,5 @@ def referee_validate(request: dict):
     try:
         parsed = ValidateRequest.model_validate(request)
     except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors())) from exc
     return validate(parsed)

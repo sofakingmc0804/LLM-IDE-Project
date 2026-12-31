@@ -40,8 +40,12 @@ def load_rules(schema_path: str | Path | None = None) -> list[dict[str, Any]]:
     if not target.is_file():
         return []
     data = yaml.safe_load(target.read_text(encoding="utf-8")) or {}
+    if not isinstance(data, dict):
+        return []
     rules = data.get("rules", [])
-    return rules if isinstance(rules, list) else []
+    if not isinstance(rules, list):
+        return []
+    return [rule for rule in rules if isinstance(rule, dict)]
 
 
 def detect_bias(text: str, schema_path: str | Path | None = None) -> BiasResult:
@@ -49,8 +53,24 @@ def detect_bias(text: str, schema_path: str | Path | None = None) -> BiasResult:
     if not isinstance(text, str):
         raise TypeError("text must be a string")
 
-    loaded_rules = load_rules(schema_path)
-    bias_enabled = not loaded_rules or any(rule.get("id") == "bias_detection" for rule in loaded_rules)
+    if schema_path is not None:
+        target = Path(schema_path)
+        if not target.is_file():
+            raise FileNotFoundError(f"Rule schema not found: {target}")
+        loaded_rules = load_rules(target)
+        bias_enabled = any(
+            rule.get("id") == "bias_detection" and rule.get("enabled", True) is not False
+            for rule in loaded_rules
+        )
+    elif DEFAULT_RULE_SCHEMA_PATH.is_file():
+        loaded_rules = load_rules(DEFAULT_RULE_SCHEMA_PATH)
+        bias_enabled = any(
+            rule.get("id") == "bias_detection" and rule.get("enabled", True) is not False
+            for rule in loaded_rules
+        )
+    else:
+        bias_enabled = True
+
     if not bias_enabled or not text.strip():
         return BiasResult(bias_score=0.0, categories=[])
 

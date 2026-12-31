@@ -29,6 +29,13 @@ def log_event(
     log_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Append a signed audit entry matching audit_log_schema.json and return it."""
+    if not isinstance(event_type, str) or not event_type.strip():
+        raise ValueError("event_type must be a non-empty string")
+    if not isinstance(actor_id, str) or not actor_id.strip():
+        raise ValueError("actor_id must be a non-empty string")
+    if not isinstance(data, dict):
+        raise TypeError("data must be a dictionary")
+
     entry: dict[str, Any] = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "eventType": event_type,
@@ -60,6 +67,8 @@ def read_events(
             if not raw:
                 continue
             item = json.loads(raw)
+            if not isinstance(item, dict):
+                raise ValueError("Audit log line must decode to a JSON object")
             if event_type is None or item.get("eventType") == event_type:
                 events.append(item)
     return events

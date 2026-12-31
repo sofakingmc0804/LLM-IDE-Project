@@ -5,7 +5,8 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from pydantic import BaseModel, Field, ValidationError
+from fastapi.encoders import jsonable_encoder
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from src.referee.utils.audit_logger import log_event, read_events
 
@@ -17,6 +18,13 @@ class AuditLogRequest(BaseModel):
     actorId: str = Field(min_length=1)
     payload: dict[str, Any]
 
+    @field_validator("eventType", "actorId")
+    @classmethod
+    def _must_not_be_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("must not be blank")
+        return value
+
 
 @app.post("/audit/log")
 def log_audit(entry: dict[str, Any]):
@@ -24,7 +32,7 @@ def log_audit(entry: dict[str, Any]):
     try:
         parsed = AuditLogRequest.model_validate(entry)
     except ValidationError as exc:
-        raise HTTPException(status_code=422, detail=exc.errors()) from exc
+        raise HTTPException(status_code=422, detail=jsonable_encoder(exc.errors())) from exc
 
     written = log_event(parsed.eventType, parsed.payload, actor_id=parsed.actorId)
     return {"status": "ok", "entry": written}

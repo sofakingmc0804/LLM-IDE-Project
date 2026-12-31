@@ -5,6 +5,55 @@ info:
 paths:
   /orchestrate:
     post:
-      summary: Fan‑out prompt to multiple LLMs
-      requestBody: {} # define PromptRequest schema
-      responses: {}   # define OrchestratedResponse schema
+      summary: Evaluate candidate LLM responses through the Referee gate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromptRequest'
+      responses:
+        '200':
+          description: Orchestration result with Referee validation verdict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrchestratedResponse'
+        '422':
+          description: Validation error
+components:
+  schemas:
+    PromptRequest:
+      type: object
+      required:
+        - prompt
+      properties:
+        prompt:
+          type: string
+        candidates:
+          type: array
+          items:
+            type: string
+        bias_threshold:
+          type: number
+          default: 0.5
+        record_audit:
+          type: boolean
+          default: true
+    OrchestratedResponse:
+      type: object
+      required:
+        - verdict
+        - output
+        - validation
+        - attempts
+      properties:
+        verdict:
+          type: string
+        output:
+          type: string
+          nullable: true
+        validation:
+          type: object
+        attempts:
+          type: integer
